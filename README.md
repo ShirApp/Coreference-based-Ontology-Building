@@ -30,10 +30,14 @@ python -m venv coref-venv
 source coref-venv/bin/activate
 ```
 
-3. Install the requirements:
+3. Install the requirements and the language resources:
 ```
 pip install -r requirements.txt
+python -m spacy download en_core_web_sm
+python -m nltk.downloader stopwords
 ```
+
+To try the pipeline without running coreference resolution yourself, use the bundled PubMed example in [examples/](examples/README.md) and skip step 4.
 
 4. Run Coreference Resolution algorithm (we recommend [fastcoref](https://github.com/shon-otmazgin/fastcoref)) on your corpus.
 
