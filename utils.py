@@ -56,19 +56,25 @@ def get_dag(df, phrase2id_updated):
 
     Returns:
     - dag (defaultdict): A DAG where keys are node IDs and values are sets of child node IDs.
-    - l (list): A list of tuples where cycles were detected in the DAG (node1, node2, id_node1, id_node2).
+    - removed (list): Hierarchy edges left out because they would have created a cycle
+      (node1, node2, id_node1, id_node2). Edges are added strongest first, so the weaker edge is dropped.
     """
     dag = defaultdict(set)
-    l = []
-    for index, row in tqdm(df.iterrows(), total=df.shape[0]):
-        node1, node2, weight, tag = row['node1'], row['node2'], row["weight"], row["tag"]
+    graph = nx.DiGraph()
+    removed = []
+    # Add hierarchy edges strongest first; skip any edge that would close a cycle.
+    hierarchy = df[df["tag"].str.startswith("h")].sort_values("weight", ascending=False, kind="stable")
+    for node1, node2 in tqdm(zip(hierarchy["node1"], hierarchy["node2"]), total=len(hierarchy)):
         id_node1 = phrase2id_updated[node1]
         id_node2 = phrase2id_updated[node2]
-        if tag.startswith("h") and id_node1 != id_node2:
-            dag[id_node1].add(id_node2)
-            if id_node1 in dag[id_node2]:
-                l.append((node1, node2, id_node1, id_node2))
-    return dag, l
+        if id_node1 == id_node2 or id_node2 in dag.get(id_node1, ()):
+            continue
+        if id_node1 in graph and id_node2 in graph and nx.has_path(graph, id_node2, id_node1):
+            removed.append((node1, node2, id_node1, id_node2))
+            continue
+        graph.add_edge(id_node1, id_node2)
+        dag[id_node1].add(id_node2)
+    return dag, removed
 
 def invert_dag(dag):
     """
@@ -162,29 +168,23 @@ def group_strings_by_class(strings, classes):
         grouped_strings[cls].append(string)
     return dict(grouped_strings)
 
-def get_embeds(texts):
+_EMBED_MODELS = {}
+
+def get_embeds(texts, model_name='tavakolih/all-MiniLM-L6-v2-pubmed-full', batch_size=64):
     """
     Generates embeddings for a list of texts using the SentenceTransformer model.
 
     Parameters:
     - texts (list of str): List of input texts to be encoded.
+    - model_name (str): SentenceTransformer model to use (loaded once and cached).
+    - batch_size (int): Encoding batch size.
 
     Returns:
     - numpy.ndarray: Matrix of embeddings for the input texts.
     """
-    phrase2embed = defaultdict()
-    model = SentenceTransformer('tavakolih/all-MiniLM-L6-v2-pubmed-full')
-    batch_size = 64
-
-    all_embeddings = []
-    
-    for i in tqdm(range(0, len(texts), batch_size)):
-        batch = texts[i:i+batch_size]
-        embeddings = model.encode(batch)  # Encode the current batch
-        all_embeddings.append(embeddings)
-    
-    all_embeddings = np.vstack(all_embeddings)
-    return all_embeddings
+    if model_name not in _EMBED_MODELS:  # load each model once, not on every call
+        _EMBED_MODELS[model_name] = SentenceTransformer(model_name)
+    return _EMBED_MODELS[model_name].encode(texts, batch_size=batch_size)
 
 def update_concepts(G):
     """

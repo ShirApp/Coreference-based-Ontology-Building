@@ -164,6 +164,8 @@ def sparse_and_id2phrase(id2phrase, all_lines):
     weight_matrix = defaultdict(int)
     for line in all_lines:
         for a, b in combinations(line, 2):
+            if a == b:  # two mentions of the same phrase in a chain: not an edge
+                continue
             weight_matrix[(a,b)] += 1
             weight_matrix[(b,a)] += 1
 
